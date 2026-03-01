@@ -1,0 +1,794 @@
+import React, { useState, useMemo } from 'react';
+import { Wallet, TrendingUp, TrendingDown, Edit3, Plus, Trash2, Calendar, CheckCircle, XCircle, AlertCircle, FileText, Landmark, Share2, Copy } from 'lucide-react';
+
+// Daftar 15 SD sesuai permintaan
+const SCHOOLS = [
+  'SDN Negla',
+  'SDN Bojongasih I',
+  'SDN 2 Bojongasih',
+  'SDN Bojongasih III',
+  'SDN Cipedes',
+  'SDN Cipaku',
+  'SDN Balaudang',
+  'SDN Tamanggung',
+  'SDN Toblongan 2',
+  'SDN Sukamaju',
+  'SDN Padahayu',
+  'SDN Banyuresmi',
+  'SDN Cilumpang',
+  'SDN Cibeusi',
+  'SDN Kiarakoneng'
+];
+
+const MONTHS = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('penerimaan');
+  const [selectedMonth, setSelectedMonth] = useState('Januari');
+  
+  // State untuk Saldo Awal Tahun
+  const [saldoAwal, setSaldoAwal] = useState(0);
+  const [saldoModalOpen, setSaldoModalOpen] = useState(false);
+  const [inputSaldo, setInputSaldo] = useState('');
+
+  // State untuk Target Iuran masing-masing SD
+  const [targets, setTargets] = useState(
+    SCHOOLS.reduce((acc, school) => ({ ...acc, [school]: 100000 }), {})
+  );
+
+  // State untuk Penerimaan: { 'Bulan': { 'Nama SD': jumlah_bayar } }
+  const [payments, setPayments] = useState({
+    'Januari': {
+      'SDN Negla': 100000,
+      'SDN Bojongasih I': 50000, // Contoh kurang bayar
+    }
+  });
+
+  // State untuk Pengeluaran
+  const [expenses, setExpenses] = useState([
+    { id: 1, date: '2026-01-15', description: 'Pembelian ATK KKG', amount: 150000 }
+  ]);
+
+  // State untuk Modal Input Pembayaran
+  const [paymentModal, setPaymentModal] = useState({ isOpen: false, school: '', month: '', currentAmount: 0 });
+  const [inputAmount, setInputAmount] = useState('');
+
+  // State untuk Modal Input Target
+  const [targetModal, setTargetModal] = useState({ isOpen: false, school: '', currentTarget: 0 });
+  const [inputTargetAmount, setInputTargetAmount] = useState('');
+
+  // State untuk Form Input Pengeluaran
+  const [expenseForm, setExpenseForm] = useState({ date: '', description: '', amount: '' });
+
+  // State untuk Modal Konfirmasi Hapus Pengeluaran
+  const [deleteExpenseModal, setDeleteExpenseModal] = useState({ isOpen: false, id: null });
+
+  // State untuk Modal Laporan
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [copySuccess, setCopySuccess] = useState(false);
+
+  // --- KULKULASI DATA ---
+  const formatRupiah = (number) => {
+    return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(number);
+  };
+
+  const totalPenerimaan = useMemo(() => {
+    let total = 0;
+    Object.values(payments).forEach(monthData => {
+      Object.values(monthData).forEach(amount => {
+        total += amount;
+      });
+    });
+    return total;
+  }, [payments]);
+
+  const totalPengeluaran = useMemo(() => {
+    return expenses.reduce((sum, exp) => sum + exp.amount, 0);
+  }, [expenses]);
+
+  const saldo = saldoAwal + totalPenerimaan - totalPengeluaran;
+
+  const getPenerimaanBulanIni = (month) => {
+    let total = 0;
+    if (payments[month]) {
+      Object.values(payments[month]).forEach(amount => total += amount);
+    }
+    return total;
+  };
+
+  // --- HANDLER PENERIMAAN ---
+  const openPaymentModal = (school, month) => {
+    const current = payments[month]?.[school] || 0;
+    setPaymentModal({ isOpen: true, school, month, currentAmount: current });
+    setInputAmount(current > 0 ? current.toString() : '');
+  };
+
+  const savePayment = () => {
+    const amount = parseInt(inputAmount) || 0;
+    setPayments(prev => ({
+      ...prev,
+      [paymentModal.month]: {
+        ...(prev[paymentModal.month] || {}),
+        [paymentModal.school]: amount
+      }
+    }));
+    setPaymentModal({ isOpen: false, school: '', month: '', currentAmount: 0 });
+  };
+
+  // --- HANDLER SALDO AWAL ---
+  const openSaldoModal = () => {
+    setInputSaldo(saldoAwal.toString());
+    setSaldoModalOpen(true);
+  };
+
+  const saveSaldo = () => {
+    setSaldoAwal(parseInt(inputSaldo) || 0);
+    setSaldoModalOpen(false);
+  };
+
+  // --- HANDLER TARGET ---
+  const openTargetModal = (school) => {
+    setTargetModal({ isOpen: true, school, currentTarget: targets[school] || 0 });
+    setInputTargetAmount((targets[school] || 0).toString());
+  };
+
+  const saveTarget = () => {
+    setTargets(prev => ({
+      ...prev,
+      [targetModal.school]: parseInt(inputTargetAmount) || 0
+    }));
+    setTargetModal({ isOpen: false, school: '', currentTarget: 0 });
+  };
+
+  // --- HANDLER PENGELUARAN ---
+  const handleAddExpense = (e) => {
+    e.preventDefault();
+    if (!expenseForm.date || !expenseForm.description || !expenseForm.amount) return;
+    
+    const newExpense = {
+      id: Date.now(),
+      date: expenseForm.date,
+      description: expenseForm.description,
+      amount: parseInt(expenseForm.amount)
+    };
+    
+    setExpenses([...expenses, newExpense]);
+    setExpenseForm({ date: '', description: '', amount: '' });
+  };
+
+  // Membuka modal konfirmasi hapus
+  const handleDeleteExpense = (id) => {
+    setDeleteExpenseModal({ isOpen: true, id });
+  };
+
+  // Mengeksekusi penghapusan setelah dikonfirmasi
+  const executeDeleteExpense = () => {
+    setExpenses(expenses.filter(exp => exp.id !== deleteExpenseModal.id));
+    setDeleteExpenseModal({ isOpen: false, id: null });
+  };
+
+  // --- GENERATE & COPY LAPORAN ---
+  const generateReportText = () => {
+    const dateNow = new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
+    let text = `*LAPORAN KEUANGAN KKG BOJONGASIH*\n`;
+    text += `Tanggal Update: ${dateNow}\n\n`;
+    
+    text += `*📊 RINGKASAN KAS*\n`;
+    text += `• Saldo Awal: ${formatRupiah(saldoAwal)}\n`;
+    text += `• Total Penerimaan: ${formatRupiah(totalPenerimaan)}\n`;
+    text += `• Total Pengeluaran: ${formatRupiah(totalPengeluaran)}\n`;
+    text += `*• SALDO AKHIR: ${formatRupiah(saldo)}*\n\n`;
+
+    text += `*📋 STATUS IURAN BULAN ${selectedMonth.toUpperCase()}*\n`;
+    SCHOOLS.forEach(school => {
+      const targetIuran = targets[school] || 0;
+      const dibayar = payments[selectedMonth]?.[school] || 0;
+      const kurang = targetIuran - dibayar;
+      
+      if (dibayar >= targetIuran) {
+        text += `✅ ${school}: Lunas (${formatRupiah(dibayar)})\n`;
+      } else if (dibayar > 0) {
+        text += `⚠️ ${school}: Kurang bayar ${formatRupiah(kurang)} (Baru bayar ${formatRupiah(dibayar)})\n`;
+      } else {
+        text += `❌ ${school}: Belum Bayar\n`;
+      }
+    });
+
+    text += `\n*📈 REKAP TOTAL IURAN MASUK (TIAP SD TAHUN INI)*\n`;
+    SCHOOLS.forEach(school => {
+      let totalSd = 0;
+      MONTHS.forEach(month => {
+        if (payments[month] && payments[month][school]) {
+          totalSd += payments[month][school];
+        }
+      });
+      text += `• ${school}: ${formatRupiah(totalSd)}\n`;
+    });
+
+    text += `\n_Demikian laporan ini dibuat sebagai bentuk transparansi kas KKG kita._`;
+    return text;
+  };
+
+  const handleCopyReport = () => {
+    // Memastikan copy bekerja dengan baik di dalam environment iFrame
+    const textArea = document.createElement("textarea");
+    textArea.value = generateReportText();
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+      document.execCommand('copy');
+      setCopySuccess(true);
+      setTimeout(() => setCopySuccess(false), 2000);
+    } catch (err) {
+      console.error('Gagal menyalin teks', err);
+    }
+    document.body.removeChild(textArea);
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 text-gray-800 font-sans">
+      {/* Header */}
+      <header className="bg-emerald-700 text-white shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center space-x-3 w-full sm:w-auto">
+              <Landmark className="w-8 h-8 text-emerald-300 flex-shrink-0" />
+              <div>
+                <h1 className="text-2xl font-bold">Aplikasi Iuran KKG</h1>
+                <p className="text-emerald-200 text-sm">Kecamatan Bojongasih - Pengelolaan Keuangan</p>
+              </div>
+            </div>
+            
+            {/* Tombol Bagikan Laporan */}
+            <button 
+              onClick={() => setShareModalOpen(true)}
+              className="flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 px-4 py-2.5 rounded-lg text-sm font-bold shadow-sm transition-colors w-full sm:w-auto justify-center"
+            >
+              <Share2 className="w-5 h-5" />
+              <span>Bagikan Laporan</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Dashboard Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          {/* Card Saldo Awal */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center justify-between">
+            <div className="flex items-center">
+              <div className="p-3 rounded-full bg-indigo-100 text-indigo-600 mr-4">
+                <Landmark className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-500">Saldo Awal</p>
+                <h3 className="text-xl font-bold text-gray-800">{formatRupiah(saldoAwal)}</h3>
+              </div>
+            </div>
+            <button 
+              onClick={openSaldoModal} 
+              className="text-indigo-500 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 p-2 rounded-md transition-colors" 
+              title="Edit Saldo Awal"
+            >
+              <Edit3 className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
+            <div className="p-3 rounded-full bg-emerald-100 text-emerald-600 mr-4">
+              <TrendingUp className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-gray-500">Total Penerimaan</p>
+              <h3 className="text-xl font-bold text-gray-800">{formatRupiah(totalPenerimaan)}</h3>
+            </div>
+          </div>
+          
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
+            <div className="p-3 rounded-full bg-rose-100 text-rose-600 mr-4">
+              <TrendingDown className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-gray-500">Total Pengeluaran</p>
+              <h3 className="text-xl font-bold text-gray-800">{formatRupiah(totalPengeluaran)}</h3>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
+            <div className={`p-3 rounded-full mr-4 ${saldo >= 0 ? 'bg-blue-100 text-blue-600' : 'bg-red-100 text-red-600'}`}>
+              <Wallet className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-gray-500">Saldo Akhir</p>
+              <h3 className={`text-xl font-bold ${saldo >= 0 ? 'text-blue-700' : 'text-red-700'}`}>
+                {formatRupiah(saldo)}
+              </h3>
+            </div>
+          </div>
+        </div>
+
+        {/* Tabs Navigation */}
+        <div className="border-b border-gray-200 mb-6 flex overflow-x-auto">
+          <button 
+            onClick={() => setActiveTab('penerimaan')}
+            className={`py-3 px-6 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${activeTab === 'penerimaan' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+          >
+            Penerimaan Bulanan
+          </button>
+          <button 
+            onClick={() => setActiveTab('pengeluaran')}
+            className={`py-3 px-6 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${activeTab === 'pengeluaran' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+          >
+            Pengeluaran
+          </button>
+          <button 
+            onClick={() => setActiveTab('rekap')}
+            className={`py-3 px-6 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${activeTab === 'rekap' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+          >
+            Rekap Tiap SD
+          </button>
+        </div>
+
+        {/* Tab Content: Penerimaan */}
+        {activeTab === 'penerimaan' && (
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4">
+              <div className="flex items-center">
+                <Calendar className="w-5 h-5 text-gray-400 mr-2" />
+                <select 
+                  value={selectedMonth} 
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 block p-2.5 outline-none"
+                >
+                  {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="mb-4 bg-emerald-50 p-4 rounded-lg flex justify-between items-center border border-emerald-100">
+              <span className="font-medium text-emerald-800">Total Terkumpul di bulan {selectedMonth}:</span>
+              <span className="text-lg font-bold text-emerald-700">{formatRupiah(getPenerimaanBulanIni(selectedMonth))}</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left text-gray-600">
+                <thead className="text-xs text-gray-700 uppercase bg-gray-100">
+                  <tr>
+                    <th className="px-4 py-3 rounded-tl-lg">No</th>
+                    <th className="px-4 py-3">Nama SD</th>
+                    <th className="px-4 py-3">Target</th>
+                    <th className="px-4 py-3">Dibayar</th>
+                    <th className="px-4 py-3">Kekurangan</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-center rounded-tr-lg">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SCHOOLS.map((school, index) => {
+                    const targetIuran = targets[school] || 0;
+                    const dibayar = payments[selectedMonth]?.[school] || 0;
+                    const kurang = targetIuran - dibayar;
+                    let status = '';
+                    let statusColor = '';
+                    let Icon = null;
+
+                    if (dibayar >= targetIuran) {
+                      status = 'Lunas';
+                      statusColor = 'bg-emerald-100 text-emerald-800';
+                      Icon = CheckCircle;
+                    } else if (dibayar > 0 && dibayar < targetIuran) {
+                      status = 'Kurang Bayar';
+                      statusColor = 'bg-yellow-100 text-yellow-800';
+                      Icon = AlertCircle;
+                    } else {
+                      status = 'Belum Bayar';
+                      statusColor = 'bg-red-100 text-red-800';
+                      Icon = XCircle;
+                    }
+
+                    return (
+                      <tr key={school} className="border-b hover:bg-gray-50 transition-colors">
+                        <td className="px-4 py-3 font-medium">{index + 1}</td>
+                        <td className="px-4 py-3 font-medium text-gray-900">{school}</td>
+                        <td className="px-4 py-3 text-gray-500">
+                          <div className="flex items-center space-x-2">
+                            <span>{formatRupiah(targetIuran)}</span>
+                            <button onClick={() => openTargetModal(school)} className="text-emerald-500 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 p-1 rounded transition-colors" title="Edit Target">
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-gray-800">{formatRupiah(dibayar)}</td>
+                        <td className="px-4 py-3">
+                          {kurang > 0 ? (
+                            <span className="text-rose-600 font-medium">{formatRupiah(kurang)}</span>
+                          ) : (
+                            <span className="text-gray-400">-</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusColor}`}>
+                            <Icon className="w-3 h-3 mr-1" />
+                            {status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <button 
+                            onClick={() => openPaymentModal(school, selectedMonth)}
+                            className="text-emerald-600 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 p-2 rounded-md transition-colors inline-flex items-center justify-center"
+                            title="Update Pembayaran"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Tab Content: Pengeluaran */}
+        {activeTab === 'pengeluaran' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-1">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                <h3 className="text-lg font-bold text-gray-800 mb-4 border-b pb-2">Catat Pengeluaran</h3>
+                <form onSubmit={handleAddExpense} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
+                    <input 
+                      type="date" 
+                      required
+                      value={expenseForm.date}
+                      onChange={(e) => setExpenseForm({...expenseForm, date: e.target.value})}
+                      className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-2.5 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Keterangan</label>
+                    <textarea 
+                      required
+                      placeholder="Contoh: Konsumsi Rapat"
+                      value={expenseForm.description}
+                      onChange={(e) => setExpenseForm({...expenseForm, description: e.target.value})}
+                      className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-2.5 outline-none"
+                      rows="3"
+                    ></textarea>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Jumlah (Rp)</label>
+                    <input 
+                      type="number" 
+                      required
+                      placeholder="150000"
+                      value={expenseForm.amount}
+                      onChange={(e) => setExpenseForm({...expenseForm, amount: e.target.value})}
+                      className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-2.5 outline-none"
+                    />
+                  </div>
+                  <button 
+                    type="submit"
+                    className="w-full flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 focus:ring-4 focus:ring-emerald-300 font-medium rounded-lg text-sm px-5 py-2.5 transition-colors"
+                  >
+                    <Plus className="w-4 h-4 mr-2" />
+                    Simpan Pengeluaran
+                  </button>
+                </form>
+              </div>
+            </div>
+            
+            <div className="lg:col-span-2">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                <h3 className="text-lg font-bold text-gray-800 mb-4 border-b pb-2 flex items-center">
+                  <FileText className="w-5 h-5 mr-2 text-gray-500" />
+                  Riwayat Pengeluaran
+                </h3>
+                {expenses.length === 0 ? (
+                  <div className="text-center py-10 text-gray-500">
+                    Belum ada data pengeluaran.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left text-gray-600">
+                      <thead className="text-xs text-gray-700 uppercase bg-gray-100">
+                        <tr>
+                          <th className="px-4 py-3 rounded-tl-lg">Tanggal</th>
+                          <th className="px-4 py-3">Keterangan</th>
+                          <th className="px-4 py-3">Jumlah</th>
+                          <th className="px-4 py-3 text-center rounded-tr-lg">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {expenses.sort((a,b) => new Date(b.date) - new Date(a.date)).map((exp) => (
+                          <tr key={exp.id} className="border-b hover:bg-gray-50 transition-colors">
+                            <td className="px-4 py-3 whitespace-nowrap">{exp.date}</td>
+                            <td className="px-4 py-3">{exp.description}</td>
+                            <td className="px-4 py-3 font-semibold text-rose-600">{formatRupiah(exp.amount)}</td>
+                            <td className="px-4 py-3 text-center">
+                              <button 
+                                onClick={() => handleDeleteExpense(exp.id)}
+                                className="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 p-2 rounded-md transition-colors inline-flex items-center justify-center"
+                                title="Hapus"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab Content: Rekapitulasi */}
+        {activeTab === 'rekap' && (
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+            <h3 className="text-lg font-bold text-gray-800 mb-6 border-b pb-2">Rekapitulasi Total Iuran Tiap SD</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left text-gray-600">
+                <thead className="text-xs text-gray-700 uppercase bg-gray-100">
+                  <tr>
+                    <th className="px-4 py-3 rounded-tl-lg">No</th>
+                    <th className="px-4 py-3">Nama SD</th>
+                    <th className="px-4 py-3">Total Telah Dibayar (Semua Bulan)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SCHOOLS.map((school, index) => {
+                    // Hitung total dari semua bulan untuk SD ini
+                    let totalSd = 0;
+                    MONTHS.forEach(month => {
+                      if (payments[month] && payments[month][school]) {
+                        totalSd += payments[month][school];
+                      }
+                    });
+
+                    return (
+                      <tr key={`rekap-${school}`} className="border-b hover:bg-gray-50 transition-colors">
+                        <td className="px-4 py-3 font-medium">{index + 1}</td>
+                        <td className="px-4 py-3 font-medium text-gray-900">{school}</td>
+                        <td className="px-4 py-3 font-bold text-emerald-700">{formatRupiah(totalSd)}</td>
+                      </tr>
+                    );
+                  })}
+                  <tr className="bg-gray-100">
+                    <td colSpan="2" className="px-4 py-4 font-bold text-right text-gray-800">TOTAL SELURUH PENERIMAAN:</td>
+                    <td className="px-4 py-4 font-bold text-xl text-emerald-700 rounded-br-lg">{formatRupiah(totalPenerimaan)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Modal Input Pembayaran */}
+      {paymentModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+              <h3 className="text-lg font-bold text-gray-800">Input Iuran</h3>
+              <button onClick={() => setPaymentModal({...paymentModal, isOpen: false})} className="text-gray-400 hover:text-gray-600">
+                <XCircle className="w-6 h-6" />
+              </button>
+            </div>
+            <div className="p-6">
+              <div className="mb-4">
+                <p className="text-sm text-gray-500 mb-1">Sekolah</p>
+                <p className="font-semibold text-gray-900">{paymentModal.school}</p>
+              </div>
+              <div className="mb-6">
+                <p className="text-sm text-gray-500 mb-1">Bulan</p>
+                <p className="font-semibold text-gray-900">{paymentModal.month}</p>
+              </div>
+              
+              <div className="mb-6">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Jumlah Dibayar (Rp)</label>
+                <input 
+                  type="number" 
+                  autoFocus
+                  value={inputAmount}
+                  onChange={(e) => setInputAmount(e.target.value)}
+                  placeholder={(targets[paymentModal.school] || 0).toString()}
+                  className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-lg rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-3 outline-none"
+                />
+                <p className="mt-2 text-xs text-gray-500">Target iuran bulan ini: {formatRupiah(targets[paymentModal.school] || 0)}</p>
+              </div>
+
+              <div className="flex space-x-3">
+                <button 
+                  onClick={() => setPaymentModal({...paymentModal, isOpen: false})}
+                  className="flex-1 py-2.5 px-4 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+                >
+                  Batal
+                </button>
+                <button 
+                  onClick={savePayment}
+                  className="flex-1 py-2.5 px-4 text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 font-medium transition-colors"
+                >
+                  Simpan Data
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Input Target */}
+      {targetModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+              <h3 className="text-lg font-bold text-gray-800">Edit Target Iuran</h3>
+              <button onClick={() => setTargetModal({...targetModal, isOpen: false})} className="text-gray-400 hover:text-gray-600">
+                <XCircle className="w-6 h-6" />
+              </button>
+            </div>
+            <div className="p-6">
+              <div className="mb-4">
+                <p className="text-sm text-gray-500 mb-1">Sekolah</p>
+                <p className="font-semibold text-gray-900">{targetModal.school}</p>
+              </div>
+              
+              <div className="mb-6">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Target Iuran (Rp)</label>
+                <input 
+                  type="number" 
+                  autoFocus
+                  value={inputTargetAmount}
+                  onChange={(e) => setInputTargetAmount(e.target.value)}
+                  placeholder="Contoh: 100000"
+                  className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-lg rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-3 outline-none"
+                />
+              </div>
+
+              <div className="flex space-x-3">
+                <button 
+                  onClick={() => setTargetModal({...targetModal, isOpen: false})}
+                  className="flex-1 py-2.5 px-4 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+                >
+                  Batal
+                </button>
+                <button 
+                  onClick={saveTarget}
+                  className="flex-1 py-2.5 px-4 text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 font-medium transition-colors"
+                >
+                  Simpan Target
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Input Saldo Awal */}
+      {saldoModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+              <h3 className="text-lg font-bold text-gray-800">Edit Saldo Awal Tahun</h3>
+              <button onClick={() => setSaldoModalOpen(false)} className="text-gray-400 hover:text-gray-600">
+                <XCircle className="w-6 h-6" />
+              </button>
+            </div>
+            <div className="p-6">
+              <div className="mb-6">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Jumlah Saldo Awal (Rp)</label>
+                <input 
+                  type="number" 
+                  autoFocus
+                  value={inputSaldo}
+                  onChange={(e) => setInputSaldo(e.target.value)}
+                  placeholder="Contoh: 1500000"
+                  className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-lg rounded-lg focus:ring-indigo-500 focus:border-indigo-500 p-3 outline-none"
+                />
+              </div>
+
+              <div className="flex space-x-3">
+                <button 
+                  onClick={() => setSaldoModalOpen(false)}
+                  className="flex-1 py-2.5 px-4 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+                >
+                  Batal
+                </button>
+                <button 
+                  onClick={saveSaldo}
+                  className="flex-1 py-2.5 px-4 text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 font-medium transition-colors"
+                >
+                  Simpan Saldo
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Pengeluaran */}
+      {deleteExpenseModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
+            <div className="p-6 text-center">
+              <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-4" />
+              <h3 className="text-lg font-bold text-gray-800 mb-2">Hapus Pengeluaran?</h3>
+              <p className="text-sm text-gray-500 mb-6">Data pengeluaran ini akan dihapus secara permanen dan tidak memengaruhi saldo lagi.</p>
+              <div className="flex space-x-3">
+                <button 
+                  onClick={() => setDeleteExpenseModal({ isOpen: false, id: null })}
+                  className="flex-1 py-2.5 px-4 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+                >
+                  Batal
+                </button>
+                <button 
+                  onClick={executeDeleteExpense}
+                  className="flex-1 py-2.5 px-4 text-white bg-rose-600 rounded-lg hover:bg-rose-700 font-medium transition-colors"
+                >
+                  Ya, Hapus
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Laporan */}
+      {shareModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+              <h3 className="text-lg font-bold text-gray-800 flex items-center">
+                <FileText className="w-5 h-5 mr-2 text-emerald-600" />
+                Laporan Keuangan
+              </h3>
+              <button onClick={() => setShareModalOpen(false)} className="text-gray-400 hover:text-gray-600">
+                <XCircle className="w-6 h-6" />
+              </button>
+            </div>
+            
+            <div className="p-6 overflow-y-auto flex-1">
+              <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 font-mono text-xs sm:text-sm text-gray-700 whitespace-pre-wrap">
+                {generateReportText()}
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3">
+              <button 
+                onClick={() => setShareModalOpen(false)}
+                className="flex-1 py-2.5 px-4 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 font-medium transition-colors"
+              >
+                Tutup
+              </button>
+              <button 
+                onClick={handleCopyReport}
+                className={`flex-1 py-2.5 px-4 text-white rounded-lg font-medium transition-colors flex justify-center items-center ${copySuccess ? 'bg-emerald-600' : 'bg-indigo-600 hover:bg-indigo-700'}`}
+              >
+                {copySuccess ? (
+                  <>
+                    <CheckCircle className="w-4 h-4 mr-2" />
+                    Tersalin!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4 mr-2" />
+                    Salin Laporan
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
